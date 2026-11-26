@@ -264,14 +264,7 @@ function updateInfo(force) {
 }
 // one paragraph about the song: from Wikipedia when she can, otherwise from the song's own tags
 async function loadAbout(s) {
-  const el = $("#now-about"); if (!s) { el.textContent = ""; return; }
-  const unk = /^unknown/i.test(s.artist || ""), tagline = `${s.title}${unk ? "" : " by " + s.artist}${s.album && !/^unknown/i.test(s.album) ? ", from the album " + s.album : ""}${s.year ? " (" + s.year + ")" : ""}${s.genre ? ". Genre: " + s.genre : ""}.`;
-  el.innerHTML = esc(tagline);
-  if (unk || !cfg.get("wiki_on", true)) return;
-  const id = s.id; let r = await W2.lookup(s.artist + " musician");
-  if (!r || !/music|singer|band|rapper|songwriter|composer|producer|group|duo|vocalist|DJ/i.test(r.extract)) r = r || await W2.lookup(s.artist);
-  if (lastSong && lastSong.id !== id || !r || !r.extract) return;
-  el.innerHTML = `${esc(W2.firstSentences(r.extract, 230))}<small>${esc(r.title)} · Wikipedia</small>`;
+  const el = $("#now-about"); el.classList.remove("open"); el.textContent = s ? s.title : "";
 }
 // the wave seek bar: bars shaped by the song, filled up to where you are
 let waveBars = [], waveFrac = 0, waveDrag = false;
