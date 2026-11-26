@@ -13,4 +13,9 @@ export const I = {
   plus: s('<path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/>'),
   room: s('<path d="M12 3l9 8h-3v9h-5v-6h-2v6H6v-9H3z"/>'), lib: s('<path d="M4 4h3v16H4zM9 4h3v16H9zM14.500 5.200l2.900-.8 3.600 14.800-2.900.8z"/>'),
   lyrics: s('<path d="M4 5h16v2H4zM4 9h12v2H4zM4 13h16v2H4zM4 17h9v2H4z"/>'), chat: s('<path d="M4 4h16v12H8l-4 4z"/>'), hanger: s('<path d="M12 4a2.500 2.500 0 0 0-2.500 2.500h2A.5.5 0 1 1 12 7c-.6 0-1 .4-1 1v1.600L2 16.500V19h20v-2.500l-9-6.900V9a2.500 2.500 0 0 0-1-5z" transform="translate(0 0) scale(1)"/>'),
+  search: s('<circle cx="11" cy="11" r="7"/><path d="M16.500 16.500L21 21"/>'),
+  back: s('<path d="M15 5l-7 7 7 7z"/>'),
+  smile: s('<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM8.500 9a1.300 1.300 0 1 1 0 2.600 1.300 1.300 0 0 1 0-2.600zm7 0a1.300 1.300 0 1 1 0 2.600 1.300 1.300 0 0 1 0-2.600zM12 18a5.500 5.500 0 0 1-4.700-2.700h9.400A5.500 5.500 0 0 1 12 18z"/>'),
+  book: s('<path d="M5 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a1 1 0 0 1 1-1zm1.500 2v14H17V5zM8 8h7v2H8z"/>'),
+  playlist: s('<path d="M4 6h12v2H4zM4 10h12v2H4zM4 14h8v2H4zM18 11v6.200a2.800 2.800 0 1 1-2-2.700V11z"/>'),
 };

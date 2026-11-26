@@ -15,7 +15,11 @@
 <body>
 <div id="app">
   <header>
-    <div class="brand"><span class="logo">&#9835;</span> Luna</div>
+    <div class="brand" aria-label="Luna">
+      <svg class="wordmark" viewBox="0 0 150 44" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffb3dc"/><stop offset="1" stop-color="#ff5fae"/></linearGradient></defs>
+        <path d="M24 4a15 15 0 1 0 12 24A12 12 0 0 1 24 4z" fill="url(#lg)"/><circle cx="30" cy="12" r="1.6" fill="#6be3ff"/><path d="M35 5l1.2 3 3 1.2-3 1.2L35 13.400l-1.200-3-3-1.200 3-1.200z" fill="#6be3ff"/>
+        <text x="46" y="32" font-family="Comic Relief,Poppins,sans-serif" font-weight="700" font-size="31" fill="url(#lg)">Luna</text></svg>
+    </div>
     <div class="head-right"><span id="wchip" class="chip small hidden"></span><button id="btn-settings" class="icon" aria-label="Settings"></button></div>
   </header>
 
@@ -25,73 +29,111 @@
       <div class="stage-wrap">
         <div class="stage" id="stageBox">
           <canvas id="stage" width="380" height="220"></canvas>
+          <div id="hd" class="hd hidden"><div class="hd-bg"></div><img id="hd-body" alt="Luna" decoding="async"><img id="hd-face" alt="" decoding="async"><div id="hd-fx"></div></div>
           <div id="bubble" class="bubble hidden"></div>
           <div id="notes"></div>
         </div>
       </div>
-      <div class="chips" id="actions"></div>
+      <div class="room-bar">
+        <button class="bigtab" id="btn-acts" type="button"><span class="bt-ic" id="acts-ic"></span><span class="grow"><b>Emotions &amp; actions</b><small>Dance, laugh, blush, sleep...</small></span><span class="bt-go" id="acts-go"></span></button>
+        <div class="seg" id="seg-style" role="group" aria-label="Luna style"><button data-v="pixel" type="button">Pixel</button><button data-v="hd" type="button">HD</button></div>
+      </div>
       <div class="card nowcard" id="nowcard">
         <div class="cover" id="nc-cover"></div>
-        <div class="grow"><div class="title" id="nc-title">Nothing playing</div><div class="sub" id="nc-sub">Add songs from your phone to start</div><div class="sub dim" id="nc-mood"></div></div>
+        <div class="grow"><div class="title" id="nc-title">Nothing playing</div><div class="sub" id="nc-sub">Add songs in Settings &gt; Song library</div><div class="feel" id="nc-mood"></div></div>
       </div>
+      <div class="daytiles" id="daytiles"><button class="dtile" data-c="weather"><span>🌤️</span><b id="dt-w">Weather</b></button><button class="dtile" data-c="time"><span>🕒</span><b id="dt-t">--:--</b></button><button class="dtile" data-go="chat"><span>💬</span><b>Talk</b></button></div>
+      <div class="card sleepcard hidden" id="sleepcard"><span id="sleep-txt"></span></div>
     </section>
 
     <!-- LIBRARY -->
     <section id="tab-lib" class="tab">
-      <div class="searchbar"><input id="q" type="search" placeholder="Search songs, artists, albums" autocomplete="off"><button id="btn-add" class="pill">+ Add songs</button><button id="btn-scan" class="pill hidden">Scan phone</button></div>
-      <div class="chips scroll" id="libtabs"></div>
+      <div class="libtop">
+        <div class="searchbar"><span class="sico" id="q-ico"></span><input id="q" type="search" placeholder="Search songs, artists, albums" autocomplete="off"></div>
+        <div class="cats" id="libtabs"></div>
+      </div>
       <div id="liblist"></div>
     </section>
 
-    <!-- LYRICS -->
-    <section id="tab-lyrics" class="tab">
-      <div class="lyr-head"><div><div class="title" id="ly-title">Lyrics</div><div class="sub" id="ly-sub"></div></div>
-        <div class="row"><button class="pill" id="ly-edit">Add my own</button><button class="pill ghost" id="ly-find">Find online</button></div></div>
-      <div id="ly-body" class="lyrics"></div>
-      <div id="ly-editor" class="hidden"><textarea id="ly-text" placeholder="Type or paste the lyrics here. For line-by-line timing use [mm:ss.xx] before each line."></textarea>
-        <div class="row"><button class="pill" id="ly-save">Save</button><button class="pill ghost" id="ly-cancel">Cancel</button><button class="pill ghost" id="ly-clear">Remove mine</button></div></div>
+    <!-- COMIC -->
+    <section id="tab-comic" class="tab">
+      <div class="comic-head"><div class="title">Luna's Journal</div><div class="sub" id="cm-count"></div></div>
+      <div class="comic-pager" id="cm-pager"></div>
+      <div class="dots" id="cm-dots"></div>
     </section>
 
     <!-- CHAT -->
     <section id="tab-chat" class="tab">
-      <div id="log" class="log"></div>
-      <div class="chips scroll" id="quick"></div>
-      <form id="chatform" class="chatform"><input id="chatin" placeholder="Say something to Luna..." autocomplete="off" enterkeyhint="send"><button type="button" id="btn-mic" class="icon round" aria-label="Voice"></button><button class="icon round primary" aria-label="Send" id="btn-send"></button></form>
+      <div class="seg wide" id="seg-chat" role="tablist"><button data-v="chat" type="button">Chat</button><button data-v="quick" type="button">Quick chat</button></div>
+      <div id="chat-pane" class="chat-pane">
+        <div id="log" class="log"></div>
+        <form id="chatform" class="chatform"><input id="chatin" placeholder="Say something to Luna..." autocomplete="off" enterkeyhint="send"><button type="button" id="btn-mic" class="icon round" aria-label="Voice"></button><button class="icon round primary" aria-label="Send" id="btn-send"></button></form>
+      </div>
+      <div id="quick-pane" class="quick-pane hidden">
+        <div class="wikibox"><div class="h2 tight">Ask Wikipedia</div>
+          <form id="wikiform" class="wikiform"><input id="wikiq" placeholder="Anything: an artist, a planet, a song..." autocomplete="off" enterkeyhint="search"><button class="pill" type="submit">Look up</button></form></div>
+        <div class="qgrid" id="qgrid"></div>
+        <div class="card qout hidden" id="qout"></div>
+      </div>
     </section>
 
     <!-- WARDROBE -->
     <section id="tab-wardrobe" class="tab">
-      <div class="wardrobe">
-        <div class="wprev"><canvas id="wcanvas" width="160" height="184"></canvas><button class="pill" id="w-random">Surprise me</button></div>
-        <div class="wmain"><div class="chips scroll" id="wcats"></div><div id="wgrid" class="grid"></div></div>
-      </div>
+      <div class="wstage"><div class="wprev"><canvas id="wcanvas" width="160" height="184"></canvas></div>
+        <div class="wside"><div class="title">Wardrobe</div><div class="sub" id="w-now">Tap anything to try it on</div>
+          <div class="row wrap"><button class="pill" id="w-random" type="button">Surprise me</button><button class="pill ghost" id="w-reset" type="button">Reset</button></div></div></div>
+      <div class="cats" id="wcats"></div>
+      <div id="wgrid" class="grid wgrid"></div>
     </section>
   </main>
 
   <div id="miniplayer" class="mini">
-    <div class="mprog" id="mprog"><i id="mprog-fill"></i></div>
     <div class="mrow">
-      <button class="mleft" id="mini-open"><div class="cover small" id="mini-cover"></div><div class="grow"><div class="title" id="mini-title">Nothing playing</div><div class="sub" id="mini-sub">Tap + Add songs in Library</div></div></button>
+      <button class="mleft" id="mini-open"><div class="cover small" id="mini-cover"></div><div class="grow"><div class="title" id="mini-title">Nothing playing</div><div class="sub" id="mini-sub">Settings &gt; Song library</div></div></button>
       <button class="icon" id="mini-like" aria-label="Like"></button>
       <button class="icon" id="mini-prev" aria-label="Previous"></button>
       <button class="icon big" id="mini-play" aria-label="Play"></button>
       <button class="icon" id="mini-next" aria-label="Next"></button>
     </div>
+    <div class="mprog" id="mprog"><i id="mprog-fill"></i></div>
   </div>
 
   <nav id="nav"></nav>
 
-  <!-- full player -->
-  <div id="sheet-now" class="sheet hidden"><div class="sheet-body">
+  <!-- full player: page 1 = song, page 2 = lyrics (slide right) -->
+  <div id="sheet-now" class="sheet player hidden">
+    <div class="pbg" id="pbg"></div><div class="pshade"></div>
     <div class="sheet-top"><button class="icon" id="now-close" aria-label="Close"></button><div class="sub" id="now-q">Now playing</div><button class="icon" id="now-menu" aria-label="More"></button></div>
-    <div class="art" id="now-art"></div>
-    <div class="title big" id="now-title">Nothing playing</div><div class="sub" id="now-sub"></div>
-    <div class="seek"><input type="range" id="now-seek" min="0" max="1000" value="0"><div class="times"><span id="now-t0">0:00</span><span id="now-t1">0:00</span></div></div>
-    <div class="ctrl"><button class="icon" id="now-shuf"></button><button class="icon" id="now-prev"></button><button class="icon huge" id="now-play"></button><button class="icon" id="now-next"></button><button class="icon" id="now-rep"></button></div>
-    <div class="ctrl2"><button class="icon" id="now-like"></button><div class="vol"><span id="vol-ico"></span><input type="range" id="now-vol" min="0" max="100"></div><button class="icon" id="now-pl" aria-label="Add to playlist"></button></div>
+    <div class="pager" id="pager">
+      <section class="ppage" id="pg-song">
+        <div class="art" id="now-art"></div>
+        <div class="about" id="now-about"></div>
+        <div class="title big" id="now-title">Nothing playing</div><div class="sub" id="now-sub"></div>
+        <div class="infochips" id="now-info"></div>
+      </section>
+      <section class="ppage lyr" id="pg-lyrics">
+        <div class="lyr-head"><div class="grow"><div class="title" id="ly-title">Lyrics</div><div class="sub" id="ly-sub"></div></div>
+          <button class="pill ghost small" id="ly-edit" type="button">Add my own</button><button class="pill ghost small" id="ly-find" type="button">Find online</button></div>
+        <div id="ly-body" class="lyrics"></div>
+        <div id="ly-editor" class="hidden"><textarea id="ly-text" placeholder="Type or paste the lyrics here. For line-by-line timing use [mm:ss.xx] before each line."></textarea>
+          <div class="row wrap"><button class="pill" id="ly-save" type="button">Save</button><button class="pill ghost" id="ly-cancel" type="button">Cancel</button><button class="pill ghost" id="ly-clear" type="button">Remove mine</button></div></div>
+      </section>
+    </div>
+    <div class="dots" id="p-dots"><i class="on"></i><i></i></div>
+    <div class="pbottom">
+      <div class="wave"><canvas id="wave" height="46"></canvas><div class="times"><span id="now-t0">0:00</span><span id="now-t1">0:00</span></div></div>
+      <div class="ctrl"><button class="icon" id="now-prev" aria-label="Previous"></button><button class="icon huge" id="now-play" aria-label="Play"></button><button class="icon" id="now-next" aria-label="Next"></button></div>
+      <div class="circles"><button class="circ" id="now-pl" aria-label="Add to playlist"></button><button class="circ" id="now-shuf" aria-label="Shuffle"></button><button class="circ" id="now-rep" aria-label="Repeat"></button><button class="circ" id="now-like" aria-label="Like"></button></div>
+    </div>
+  </div>
+
+  <div id="sheet-act" class="sheet bottom hidden"><div class="sheet-card">
+    <div class="grab"></div>
+    <div class="seg wide" id="seg-act"><button data-v="emo" type="button">Emotions</button><button data-v="act" type="button">Actions</button></div>
+    <div class="agrid" id="agrid"></div>
   </div></div>
 
-  <div id="sheet-settings" class="sheet hidden"><div class="sheet-body pad">
+<div id="sheet-settings" class="sheet hidden"><div class="sheet-body pad">
     <div class="sheet-top"><div class="title big">Settings</div><button class="icon" id="set-close" aria-label="Close"></button></div>
 
     <details class="sgrp" open><summary>You</summary>
@@ -100,15 +142,28 @@
       <label>Hemisphere<select id="s-hemi"><option value="south">Southern</option><option value="north">Northern</option></select></label>
     </details>
 
+    <details class="sgrp" id="g-lib"><summary>Song library</summary>
+      <div class="sub" id="set-info"></div>
+      <div class="sub dim" id="set-copy"></div>
+      <div class="row wrap"><button class="pill" id="set-scan" type="button">Scan phone for songs</button><button class="pill ghost" id="set-add" type="button">Add songs (copies them)</button></div>
+      <div class="row wrap"><button class="pill ghost" id="set-slim" type="button">Free up space</button></div>
+      <div class="sub dim">Songs found with "Scan phone" are played from where they are, so they take no extra space. Songs added by hand are copied into the app.</div>
+      <div class="row wrap"><button class="pill ghost danger" id="set-clear" type="button">Remove all songs</button><button class="pill ghost danger" id="set-hist" type="button">Clear listening history</button></div>
+    </details>
+
     <details class="sgrp"><summary>Appearance</summary>
       <label>App colour<select id="s-accent-mode"><option value="default">Luna pink (default)</option><option value="outfit">Match Luna's outfit</option><option value="fav">My favourite colour</option></select></label>
       <label>My favourite colour<div class="swatches" id="s-swatches"></div></label>
+      <label>Font style<select id="s-font"><option value="mix">Mix (Poppins + Comic)</option><option value="comic">Comic (Comic Relief everywhere)</option><option value="clean">Clean (Poppins everywhere)</option></select></label>
       <label>Room theme<select id="s-theme"></select></label>
       <label class="check"><input type="checkbox" id="s-season"> Seasons and holidays change her room and outfit</label>
     </details>
 
     <details class="sgrp"><summary>Luna</summary>
-      <div class="two"><label>Bedtime hour<input id="s-bed" type="number" min="0" max="23"></label><label>Wake hour<input id="s-wake" type="number" min="0" max="23"></label></div>
+      <label>Luna looks like<select id="s-style"><option value="pixel">Luna pixel</option><option value="hd">HD Luna</option></select></label>
+      <div class="two"><label>Bedtime hour (default 23)<input id="s-bed" type="number" min="0" max="23"></label><label>Wake hour (default 6)<input id="s-wake" type="number" min="0" max="23"></label></div>
+      <label class="check"><input type="checkbox" id="s-buds"> Luna wears earbuds while she sleeps</label>
+      <label class="check"><input type="checkbox" id="s-wiki"> Luna can use Wikipedia (needs internet)</label>
       <label class="check"><input type="checkbox" id="s-fun"> Rare surprises (she sometimes sings, yawns or sends stickers)</label>
       <label class="check"><input type="checkbox" id="s-talk"> Luna talks on her own sometimes</label>
     </details>
@@ -130,7 +185,7 @@
 
     <div id="native-box" class="hidden">
     <details class="sgrp"><summary>Phone powers</summary>
-      <div class="prow"><div class="grow"><b>Your music</b><div class="sub dim" id="p-audio"></div></div><button class="pill" id="p-scan" type="button">Scan phone</button></div>
+      <div class="prow"><div class="grow"><b>Your music</b><div class="sub dim" id="p-audio"></div></div><button class="pill" id="p-scan" type="button">Scan</button></div>
       <div class="prow"><div class="grow"><b>Microphone</b><div class="sub dim" id="p-mic"></div></div><button class="pill" id="p-micb" type="button">Allow</button></div>
       <div class="prow"><div class="grow"><b>Music from other apps</b><div class="sub dim" id="p-listener"></div></div><button class="pill" id="p-listenerb" type="button">Turn on</button></div>
       <div class="prow"><div class="grow"><b>Floating island</b><div class="sub dim" id="p-overlay"></div></div><button class="pill" id="p-overlayb" type="button">Allow</button></div>
@@ -138,17 +193,10 @@
     </details>
     </div>
 
-    <details class="sgrp"><summary>Storage</summary>
-      <div class="sub" id="set-info"></div>
-      <div class="sub dim" id="set-copy"></div>
-      <div class="row wrap"><button class="pill" id="set-slim" type="button">Free up space</button><button class="pill ghost" id="set-add" type="button">Add songs (copies them)</button></div>
-      <div class="sub dim">Songs found with "Scan phone" are played from where they are, so they take no extra space. Songs added by hand are copied into the app.</div>
-      <div class="row wrap"><button class="pill ghost danger" id="set-clear" type="button">Remove all songs</button><button class="pill ghost danger" id="set-hist" type="button">Clear listening history</button></div>
-    </details>
-
     <details class="sgrp"><summary>Performance</summary>
       <label>Animation speed<select id="s-fps"><option value="60">Smooth (60 fps)</option><option value="30">Battery saver (30 fps)</option><option value="20">Extra saver (20 fps)</option></select></label>
       <label class="check"><input type="checkbox" id="s-sleepscr"> Pause animations when I leave the app</label>
+      <label class="check"><input type="checkbox" id="s-blur"> Blurred song picture behind the player</label>
     </details>
 
     <details class="sgrp"><summary>Chat brain (optional)</summary>

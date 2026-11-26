@@ -313,6 +313,15 @@ export const SceneFace = {
     });
     for (const [x, y, kind, col] of s.parts) p.spr(x, y, kind, col);
   },
+  earbuds(s, hx, hy) {            // little white earbuds with a soft glow while she sleeps
+    const p = this.p, on = g(s, "playing", false), glow = on ? 0.5 + 0.5 * sin(s.t * 4) : 0;
+    for (const side of [-1, 1]) {
+      const x = hx + side * 17.2, y = hy + 3.2;
+      p.ell(x, y, 2.3, 2.9, "#f6f2ff"); p.ell(x, y + 0.2, 1.3, 1.7, "#cfc6ee");
+      if (on) p.dot(x, y, PAL.cyan, 1.0 + glow * 0.7);
+      p.line(x, y + 2.5, x + side * 0.8, y + 6.5, 0.7, "#f6f2ff");
+    }
+  },
   sleep(s) {
     const p = this.p;
     this.bed(s, false);
@@ -320,6 +329,7 @@ export const SceneFace = {
     const hx = BED_X0 + 14, hy = 69 + sin(s.t * 1.6) * 0.4;
     this.draw_head(s, hx, hy, 0, 0, 12);
     s.headphones = old;
+    if (g(s, "buds", true)) this.earbuds(s, hx, hy);
     this.bed_cover(s);
     this.head = [hx, hy - 31];
   },

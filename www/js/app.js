@@ -1,6 +1,6 @@
 // app.js - Luna for Android (PWA): wires the pixel Luna, the player and all the screens together
 import { Scene } from "./scene.js";
-import { Behavior, MOODS, ACTIVE, EVENT_DUR } from "./behavior.js";
+import { Behavior, MOODS, ACTIVE, EVENT_DUR, genreMood } from "./behavior.js";
 import { Player } from "./player.js";
 import { kv } from "./store.js";
 import { I } from "./icons.js";
@@ -10,6 +10,8 @@ import { THEMES } from "./scene1.js";
 import { DECOR_NAMES } from "./scene3.js";
 import * as N from "./native.js";
 import * as V from "./voice.js";
+import { songFeel } from "./feel.js";
+import * as W2 from "./wiki.js";
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -21,16 +23,18 @@ const player = new Player(), beh = new Behavior(nowS()), chat = new B.Chat(), re
 let wear = W.cleanWear(kv.get("wear", W.makeWear("sailor")));
 const cfg = { get: (k, d) => kv.get(k, d), set: (k, v) => kv.set(k, v) };
 beh.glasses = cfg.get("glasses", false); beh.headphones = cfg.get("headphones", true);
-beh.bedtime = +cfg.get("bedtime", 22); beh.wake = +cfg.get("wake", 6);
+if (!cfg.get("sleep_v6", false)) { cfg.set("sleep_v6", true); cfg.set("bedtime", 23); cfg.set("wake", 6); }   // update 6: Luna sleeps 23:00 - 06:00
+beh.bedtime = +cfg.get("bedtime", 23); beh.wake = +cfg.get("wake", 6); beh.buds = cfg.get("buds", true);
 const stage = $("#stage"), sctx = stage.getContext("2d"), img = sctx.createImageData(stage.width, stage.height);
 
 // ------------------------------------------------------------------ helpers
 let toastT = 0;
 function toast(t) { const e = $("#toast"); e.textContent = t; e.classList.remove("hidden"); clearTimeout(toastT); toastT = setTimeout(() => e.classList.add("hidden"), 2600); }
-function say(text, secs = 5) { beh.say(text, nowS(), secs); }
+function say(text, secs = 5) { const t = String(text); beh.say(t.length > 120 ? t.slice(0, t.lastIndexOf(" ", 110)) + "..." : t, nowS(), secs); }
 function logMsg(who, text) {
   const d = document.createElement("div"); d.className = "msg " + who; d.textContent = text; const l = $("#log"); l.appendChild(d); l.scrollTop = l.scrollHeight;
   while (l.children.length > 80) l.firstChild.remove();
+  if (who === "luna") quickEcho(text);
 }
 let voiceOn = cfg.get("voice", N.isNative);
 function luna(text, opts = {}) {
@@ -74,7 +78,7 @@ function pushArt() {
 }
 
 // ------------------------------------------------------------------ tabs
-const TABS = [["room", "Room", I.room], ["lib", "Library", I.lib], ["lyrics", "Lyrics", I.lyrics], ["chat", "Chat", I.chat], ["wardrobe", "Wardrobe", I.hanger]];
+const TABS = [["room", "Room", I.room], ["lib", "Library", I.lib], ["comic", "Comic", I.book], ["chat", "Chat", I.chat], ["wardrobe", "Wardrobe", I.hanger]];
 let tab = "room";
 $("#nav").innerHTML = TABS.map(([id, label, ic]) => `<button data-t="${id}">${ic}<span>${label}</span></button>`).join("");
 const tabStack = ["room"], layers = [];
@@ -83,14 +87,14 @@ function closeLayer(n) { const i = layers.lastIndexOf(n); if (i >= 0) layers.spl
 function go(id, fromBack = false) {
   if (!fromBack && tabStack[tabStack.length - 1] !== id) { tabStack.push(id); if (tabStack.length > 12) tabStack.shift(); }
   tab = id; $$(".tab").forEach(t => t.classList.toggle("active", t.id === "tab-" + id)); $$("#nav button").forEach(b => b.classList.toggle("on", b.dataset.t === id));
-  if (id === "lib") renderLib(); if (id === "lyrics") loadLyrics(); if (id === "wardrobe") { renderWardrobe(true); drawPreview(); }
+  if (id === "lib") renderLib(); if (id === "comic") renderComic(); if (id === "wardrobe") { renderWardrobe(true); drawPreview(); }
   if (id === "chat") { const l = $("#log"); l.scrollTop = l.scrollHeight; }
 }
 $("#nav").onclick = e => { const b = e.target.closest("button"); if (b) go(b.dataset.t); };
-$("#btn-settings").innerHTML = I.gear; $("#btn-mic").innerHTML = I.mic; $("#btn-send").innerHTML = I.send;
+$("#btn-settings").innerHTML = I.gear; $("#btn-mic").innerHTML = I.mic; $("#btn-send").innerHTML = I.send; $("#q-ico").innerHTML = I.search; $("#acts-ic").innerHTML = I.smile; $("#acts-go").innerHTML = I.back;
 $("#mini-prev").innerHTML = I.prev; $("#mini-next").innerHTML = I.next; $("#mini-like").innerHTML = I.heartO;
 $("#now-close").innerHTML = I.down; $("#now-menu").innerHTML = I.more; $("#now-shuf").innerHTML = I.shuffle; $("#now-prev").innerHTML = I.prev; $("#now-next").innerHTML = I.next;
-$("#now-rep").innerHTML = I.repeat; $("#now-like").innerHTML = I.heartO; $("#now-pl").innerHTML = I.plus; $("#vol-ico").innerHTML = I.vol; $("#set-close").innerHTML = I.down;
+$("#now-rep").innerHTML = I.repeat; $("#now-like").innerHTML = I.heartO; $("#now-pl").innerHTML = I.playlist; $("#set-close").innerHTML = I.down;
 
 // ------------------------------------------------------------------ menus
 function showMenu(title, items) {
@@ -102,7 +106,7 @@ function showMenu(title, items) {
 function songMenu(s) {
   const items = [{ label: player.isLiked(s.id) ? "Unlike" : "Like", fn: () => { player.toggleLike(s.id); renderLib(); } }];
   items.push({ label: "Add to playlist...", fn: () => playlistPicker(s) });
-  items.push({ label: "Lyrics", fn: () => { if (player.current !== s) player.playSong(s.id, [s.id], "Now playing"); go("lyrics"); } });
+  items.push({ label: "Lyrics", fn: () => { if (player.current !== s) player.playSong(s.id, [s.id], "Now playing"); openPlayer(1); } });
   items.push({ label: "Remove from library", danger: true, fn: async () => { if (player.current === s) player.stop(); await player.remove(s.id); renderLib(); toast("Removed"); } });
   showMenu(`${s.title} - ${s.artist}`, items);
 }
@@ -116,8 +120,8 @@ function playlistPicker(s) {
 const LIBS = ["Home", "Songs", "Artists", "Albums", "Genres", "Liked", "Playlists", "Most played", "Recent"];
 let lib = { view: "Home", detail: null, sort: "title", q: "" };
 $("#libtabs").innerHTML = LIBS.map(n => `<button class="chip" data-v="${n}">${n}</button>`).join("");
-$("#libtabs").onclick = e => { const b = e.target.closest("button"); if (b) { lib.view = b.dataset.v; lib.detail = null; $("#q").value = ""; lib.q = ""; renderLib(); } };
-$("#q").oninput = e => { lib.q = e.target.value; renderLib(); };
+$("#libtabs").onclick = e => { const b = e.target.closest("button"); if (b) { lib.view = b.dataset.v; lib.detail = null; $("#q").value = ""; lib.q = ""; renderLib(); $("#tab-lib").scrollTop = 0; } };
+let qT = 0; $("#q").oninput = e => { lib.q = e.target.value; clearTimeout(qT); qT = setTimeout(renderLib, 120); };
 const initial = s => (s || "?").trim().charAt(0).toUpperCase();
 const hue = s => { let h = 0; for (const c of s || "") h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
 function coverEl(s, cls = "") {
@@ -133,40 +137,47 @@ const SORTS = { title: (a, b) => a.title.localeCompare(b.title), artist: (a, b) 
 function tiles(groups, kind) {
   return `<div class="grid">${groups.map(g => `<button class="tile" data-kind="${kind}" data-name="${esc(g.name)}">${coverEl(g.list[0])}<div class="t">${esc(g.name)}</div><div class="sub">${g.list.length} song${g.list.length === 1 ? "" : "s"}</div></button>`).join("")}</div>`;
 }
+// a horizontal strip of songs (each card plays that strip's own songs only)
+function strip(list, name) { rowLists[name] = list.map(s => s.id); return `<div class="hscroll">${list.map(s => `<button class="hcard" data-strip="${esc(name)}" data-id="${s.id}">${coverEl(s)}<div class="t">${esc(s.title)}</div><div class="sub">${esc(s.artist)}</div></button>`).join("")}</div>`; }
+const sect = (title, body, more) => `<div class="sect"><div class="shead"><div class="h2">${title}</div>${more ? `<button class="more" data-v="${more}">See all</button>` : ""}</div>${body}</div>`;
 function renderLib() {
   if (tab !== "lib") return;
-  $$("#libtabs .chip").forEach(c => c.classList.toggle("on", c.dataset.v === lib.view && !lib.q));
+  $$("#libtabs .chip").forEach(c => c.classList.toggle("on", c.dataset.v === lib.view && !lib.q && !lib.detail));
   const L = $("#liblist"), P = player;
-  if (!P.songs.length) { L.innerHTML = `<div class="empty">No songs yet.<br>Tap <b>+ Add songs</b> and pick music from your phone.<br>I'll remember them next time.</div>`; return; }
-  if (lib.q) { const r = P.find(lib.q); L.innerHTML = `<div class="h2">${r.length} result${r.length === 1 ? "" : "s"}</div>` + songList(r, "Search"); return; }
+  if (!P.songs.length) { L.innerHTML = `<div class="empty">No songs yet.<br>Open <b>Settings &gt; Song library</b> to scan your phone or add songs.<br><br><button class="pill" data-opensongs>Open Song library</button></div>`; return; }
+  if (lib.q) { const r = P.find(lib.q); L.innerHTML = `<div class="sect"><div class="h2">${r.length} result${r.length === 1 ? "" : "s"}</div>${songList(r, "Search")}</div>`; return; }
   if (lib.detail) {
     const d = lib.detail, back = `<button class="back" data-back>&lsaquo; ${esc(lib.view)}</button>`;
-    L.innerHTML = back + `<div class="row" style="margin:6px 0 10px"><div class="grow"><div class="title big" style="text-align:left">${esc(d.name)}</div><div class="sub">${d.list.length} songs - only this list plays</div></div><button class="pill" data-playall>Play</button><button class="pill ghost" data-shufall>Shuffle</button></div>` + songList(d.list, d.name) + (d.kind === "playlist" ? `<div style="margin-top:14px"><button class="pill ghost danger" data-delpl>Delete playlist</button></div>` : ""); return;
+    L.innerHTML = back + `<div class="sect"><div class="row" style="margin:2px 0 10px"><div class="grow"><div class="title big" style="text-align:left">${esc(d.name)}</div><div class="sub">${d.list.length} songs - only this list plays</div></div><button class="pill" data-playall>Play</button><button class="pill ghost" data-shufall>Shuffle</button></div>` + songList(d.list, d.name) + (d.kind === "playlist" ? `<div style="margin:14px 0 6px"><button class="pill ghost danger" data-delpl>Delete playlist</button></div>` : "") + `</div>`; return;
   }
   let html = "";
   switch (lib.view) {
     case "Home": {
-      html = `<div class="row wrap" style="padding:10px 0"><button class="pill" data-shuffleall>Shuffle all</button><button class="pill ghost" data-newpl>+ New playlist</button></div>`;
-      const rec = P.recents().slice(0, 5), top = P.mostPlayed().slice(0, 5);
-      if (rec.length) html += `<div class="h2">Recently played</div>` + songList(rec, "Recent");
-      if (top.length) html += `<div class="h2">Most played</div>` + songList(top, "Most played");
-      html += `<div class="h2">Albums</div>` + tiles(P.albums().slice(0, 6), "album");
-      if (P.liked.size) html += `<div class="h2">Liked songs</div><button class="chip" data-v="Liked">${P.liked.size} liked - open</button>`; break;
+      html = `<div class="row wrap" style="padding:2px 0 12px"><button class="pill" data-shuffleall>Shuffle all</button><button class="pill ghost" data-newpl>+ New playlist</button></div>`;
+      const rec = P.recents().slice(0, 14), liked = P.songs.filter(s => P.liked.has(s.id)), top = P.mostPlayed().slice(0, 5), pls = Object.entries(P.playlists);
+      if (rec.length) html += sect("Recently played", strip(rec, "Recently played"), "Recent");
+      if (liked.length) html += sect("Liked songs", strip(liked.slice(0, 14), "Liked songs"), "Liked");
+      if (pls.length) html += sect("Playlists", tiles(pls.slice(0, 4).map(([name, ids]) => ({ name, list: ids.map(i => P.byId.get(i)).filter(Boolean) })), "playlist"), "Playlists");
+      if (top.length) html += sect("Most played", songList(top, "Most played"), "Most played");
+      html += sect("Albums", tiles(P.albums().slice(0, 6), "album"), "Albums");
+      html += sect("Artists", tiles(P.artists().slice(0, 6), "artist"), "Artists"); break;
     }
-    case "Songs": html = `<div class="row" style="padding:6px 0"><span class="sub">Sort by</span>${Object.keys(SORTS).map(k => `<button class="chip small ${lib.sort === k ? "on" : ""}" data-sort="${k}">${k}</button>`).join("")}</div>` + songList([...P.songs].sort(SORTS[lib.sort]), "All songs"); break;
-    case "Artists": html = tiles(P.artists(), "artist"); break;
-    case "Albums": html = tiles(P.albums(), "album"); break;
-    case "Genres": html = tiles(P.genres(), "genre"); break;
-    case "Liked": html = songList(P.songs.filter(s => P.liked.has(s.id)), "Liked songs"); break;
-    case "Most played": html = songList(P.mostPlayed(), "Most played"); break;
-    case "Recent": html = songList(P.recents(), "Recently played"); break;
-    case "Playlists": html = `<div style="padding:8px 0"><button class="pill" data-newpl>+ New playlist</button></div>` + (Object.keys(P.playlists).length ? tiles(Object.entries(P.playlists).map(([name, ids]) => ({ name, list: ids.map(i => P.byId.get(i)).filter(Boolean) })), "playlist") : `<div class="empty">No playlists yet.</div>`); break;
+    case "Songs": html = sect("All songs", `<div class="row" style="padding:2px 4px 8px;overflow-x:auto"><span class="sub">Sort</span>${Object.keys(SORTS).map(k => `<button class="chip small ${lib.sort === k ? "on" : ""}" data-sort="${k}">${k}</button>`).join("")}</div>` + songList([...P.songs].sort(SORTS[lib.sort]), "All songs")); break;
+    case "Artists": html = sect("Artists", tiles(P.artists(), "artist")); break;
+    case "Albums": html = sect("Albums", tiles(P.albums(), "album")); break;
+    case "Genres": html = sect("Genres", tiles(P.genres(), "genre")); break;
+    case "Liked": html = sect("Liked songs", songList(P.songs.filter(s => P.liked.has(s.id)), "Liked songs")); break;
+    case "Most played": html = sect("Most played", songList(P.mostPlayed(), "Most played")); break;
+    case "Recent": html = sect("Recently played", songList(P.recents(), "Recently played")); break;
+    case "Playlists": html = `<div style="padding:2px 0 12px"><button class="pill" data-newpl>+ New playlist</button></div>` + sect("Playlists", Object.keys(P.playlists).length ? tiles(Object.entries(P.playlists).map(([name, ids]) => ({ name, list: ids.map(i => P.byId.get(i)).filter(Boolean) })), "playlist") : `<div class="empty">No playlists yet.</div>`); break;
   }
   L.innerHTML = html;
 }
 $("#liblist").onclick = e => {
   const t = e.target;
+  if (t.closest("[data-opensongs]")) { openSettings(); const g = $("#g-lib"); if (g) { g.open = true; g.scrollIntoView(); } return; }
   const more = t.closest("[data-more]"); if (more) { e.stopPropagation(); return songMenu(player.byId.get(more.dataset.more)); }
+  const st = t.closest("[data-strip]"); if (st) { const ids = rowLists[st.dataset.strip] || [st.dataset.id]; player.playSong(st.dataset.id, ids, st.dataset.strip); beh.manual = null; return; }
   const row = t.closest(".song"); if (row) { const name = row.dataset.list, ids = rowLists[name] || [row.dataset.id]; player.playSong(row.dataset.id, ids, name); beh.manual = null; return; }
   const tile = t.closest(".tile");
   if (tile) { const k = tile.dataset.kind, n = tile.dataset.name, P = player; let g; if (k === "artist") g = P.findGroup(P.artists(), n); else if (k === "album") g = P.findGroup(P.albums(), n); else if (k === "genre") g = P.findGroup(P.genres(), n); else g = { name: n, list: (P.playlists[n] || []).map(i => P.byId.get(i)).filter(Boolean) }; if (g) { lib.detail = { ...g, kind: k }; renderLib(); $("#tab-lib").scrollTop = 0; } return; }
@@ -177,9 +188,9 @@ $("#liblist").onclick = e => {
   if (t.closest("[data-newpl]")) { const n = (prompt("Playlist name") || "").trim(); if (n) toast(player.newPlaylist(n) ? `Created ${n}` : "That name is taken"); return renderLib(); }
   if (t.closest("[data-delpl]")) { if (confirm("Delete this playlist?")) { player.deletePlaylist(lib.detail.name); lib.detail = null; renderLib(); } return; }
   const sortb = t.closest("[data-sort]"); if (sortb) { lib.sort = sortb.dataset.sort; return renderLib(); }
-  const v = t.closest("[data-v]"); if (v) { lib.view = v.dataset.v; renderLib(); }
+  const v = t.closest("[data-v]"); if (v) { lib.view = v.dataset.v; lib.detail = null; renderLib(); $("#tab-lib").scrollTop = 0; }
 };
-// scanning the phone's own music (Android app only)
+// scanning the phone's own music (Android app only) - lives in Settings > Song library
 async function scanPhone() {
   toast("Looking for music on your phone...");
   let list; try { list = await N.scanMusic(); } catch (e) { return toast("I need the music permission to look. Please allow it."); }
@@ -190,45 +201,107 @@ async function scanPhone() {
     toast(`Adding ${i + 1}/${todo.length}`);
     try { const f = await N.fileFor(todo[i]); await player.addFiles([f], null, true, new Map([[f, todo[i].uri]])); ok++; } catch (e) { }
   }
-  player.sortSongs(); player.emit(); player.fillDurations(); renderLib();
+  player.sortSongs(); player.emit(); player.fillDurations(); renderLib(); updateStorageInfo();
   luna(`I added ${ok} song${ok === 1 ? "" : "s"} from your phone!`);
 }
-$("#btn-scan").onclick = $("#p-scan").onclick = () => { if (!$("#sheet-settings").classList.contains("hidden")) closeSettings(); scanPhone(); };
-if (N.isNative) $("#btn-scan").classList.remove("hidden");
+$("#set-scan").onclick = $("#p-scan").onclick = () => { if (!N.isNative) return toast("Scanning works in the Android app. Use 'Add songs' here."); if (!$("#sheet-settings").classList.contains("hidden")) closeSettings(); scanPhone(); };
 // importing songs
 const fileIn = $("#file");
-$("#btn-add").onclick = $("#set-add").onclick = () => fileIn.click();
+$("#set-add").onclick = () => fileIn.click();
 fileIn.onchange = async () => {
   const files = [...fileIn.files]; fileIn.value = ""; if (!files.length) return;
   say("Ooh, new music! Let me look...", 4);
   const r = await player.addFiles(files, (n, t) => toast(`Adding songs ${n}/${t}`));
-  toast(`Added! ${r.dup ? r.dup + " already there. " : ""}`); luna(`I've got ${player.songs.length} song${player.songs.length === 1 ? "" : "s"} now. Want me to play something?`); renderLib();
+  toast(`Added! ${r.dup ? r.dup + " already there. " : ""}`); luna(`I've got ${player.songs.length} song${player.songs.length === 1 ? "" : "s"} now. Want me to play something?`); renderLib(); updateStorageInfo();
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { }
 };
 
 // ------------------------------------------------------------------ player UI
 function setIcon(sel, svg, on) { const e = $(sel); if (e._s !== svg) { e.innerHTML = svg; e._s = svg; } if (on !== undefined) e.classList.toggle("on", on); }
 function setCover(el, s, ch) { const u = s && player.coverUrl(s); el.style.backgroundImage = u ? `url(${u})` : ""; el.style.background = u ? "" : `linear-gradient(135deg,hsl(${hue(s && s.album)} 55% 38%),hsl(${(hue(s && s.album) + 50) % 360} 60% 45%))`; if (u) el.style.backgroundImage = `url(${u})`; el.textContent = u ? "" : (s ? initial(s.title) : ch); }
-let lastSong = null;
+let lastSong = null, curFeel = null;
+const playerOpen = () => !$("#sheet-now").classList.contains("hidden");
+function openPlayer(page = 0) {
+  $("#sheet-now").classList.remove("hidden"); openLayer("now"); loadLyrics(); updateInfo(true);
+  const pg = $("#pager"); pg.scrollTo({ left: page ? pg.clientWidth : 0, behavior: "instant" in pg ? "instant" : "auto" }); markDots();
+}
+function closePlayer() { $("#sheet-now").classList.add("hidden"); closeLayer("now"); }
+function markDots() { const pg = $("#pager"), i = pg.clientWidth ? Math.round(pg.scrollLeft / pg.clientWidth) : 0; $$("#p-dots i").forEach((d, k) => d.classList.toggle("on", k === i)); }
+$("#pager").addEventListener("scroll", () => { clearTimeout(markDots._t); markDots._t = setTimeout(markDots, 60); }, { passive: true });
 function refreshPlayerUI() {
   const s = player.current, playing = player.playing && !player.audio.paused;
   setIcon("#mini-play", playing ? I.pause : I.play); setIcon("#now-play", playing ? I.pause : I.play);
   setIcon("#now-shuf", I.shuffle, player.shuffle); setIcon("#now-rep", I.repeat, player.repeat !== "off"); $("#now-rep").title = "Repeat " + player.repeat;
   const liked = s && player.isLiked(s.id); setIcon("#mini-like", liked ? I.heart : I.heartO, !!liked); setIcon("#now-like", liked ? I.heart : I.heartO, !!liked);
   if (s !== lastSong) {
-    lastSong = s; const t = s ? s.title : "Nothing playing", sub = s ? `${s.artist} · ${s.album}` : "Add songs in Library";
+    lastSong = s; const t = s ? s.title : "Nothing playing", sub = s ? `${s.artist} · ${s.album}` : "Settings > Song library";
     $("#mini-title").textContent = $("#nc-title").textContent = $("#now-title").textContent = t; $("#mini-sub").textContent = $("#nc-sub").textContent = $("#now-sub").textContent = sub;
     setCover($("#mini-cover"), s, "♪"); setCover($("#nc-cover"), s, "♪"); setCover($("#now-art"), s, "♪"); $("#now-q").textContent = player.queueName;
-    if (tab === "lyrics") loadLyrics(); if (tab === "lib") renderLib();
+    setBackdrop(s); curFeel = songFeel(s); applyFeel(); loadAbout(s); buildWave(s); updateInfo(true);
+    if (playerOpen()) loadLyrics(); if (tab === "lib") renderLib();
   }
   $("#now-rep").dataset.mode = player.repeat;
 }
+// the player's background is the song picture, blurred
+function setBackdrop(s) {
+  const u = s && player.coverUrl(s), b = $("#pbg");
+  b.style.backgroundImage = u ? `url(${u})` : `linear-gradient(135deg,hsl(${hue(s && s.album)} 55% 30%),hsl(${(hue(s && s.album) + 60) % 360} 60% 35%))`;
+  b.classList.toggle("off", !cfg.get("blur_bg", true));
+}
+// how the song feels: romantic or sad (decided from the words, the title and the genre), never from BPM
+function applyFeel() {
+  const s = player.current; player.tagMood = curFeel === "sad" ? "sad" : curFeel === "romantic" ? "happy" : (s ? genreMood(s.genre) : null);
+  const m = $("#nc-mood"), playing = player.playing && !player.audio.paused;
+  m.textContent = !s ? "" : curFeel === "romantic" ? "Feeling: romantic, she's blushing" : curFeel === "sad" ? "Feeling: a sad song" : (playing ? `Mood: ${beh.mood}` : "");
+}
+const fmtN = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+function updateInfo(force) {
+  const s = player.current, box = $("#now-info"); if (!s) { box.innerHTML = ""; return; }
+  const bpm = player.tracker.bpm, st = player.stats[s.id], plays = st ? st.plays : 0;
+  const key = `${s.id}|${Math.round(bpm / 2)}|${plays}|${curFeel}`; if (!force && box._k === key) return; box._k = key;
+  const chip = (k, v) => `<div class="ichip"><small>${k}</small>${esc(v)}</div>`;
+  box.innerHTML = chip("BPM", bpm ? "~" + Math.round(bpm) : "listening...") + (s.genre ? chip("Genre", s.genre) : "") + (s.year ? chip("Year", s.year) : "") + (s.dur ? chip("Length", fmt(s.dur)) : "") + chip("Plays", plays) + chip("Feel", curFeel === "romantic" ? "Romantic" : curFeel === "sad" ? "Sad" : "Chill vibes");
+}
+// one paragraph about the song: from Wikipedia when she can, otherwise from the song's own tags
+async function loadAbout(s) {
+  const el = $("#now-about"); if (!s) { el.textContent = ""; return; }
+  const unk = /^unknown/i.test(s.artist || ""), tagline = `${s.title}${unk ? "" : " by " + s.artist}${s.album && !/^unknown/i.test(s.album) ? ", from the album " + s.album : ""}${s.year ? " (" + s.year + ")" : ""}${s.genre ? ". Genre: " + s.genre : ""}.`;
+  el.innerHTML = esc(tagline);
+  if (unk || !cfg.get("wiki_on", true)) return;
+  const id = s.id; let r = await W2.lookup(s.artist + " musician");
+  if (!r || !/music|singer|band|rapper|songwriter|composer|producer|group|duo|vocalist|DJ/i.test(r.extract)) r = r || await W2.lookup(s.artist);
+  if (lastSong && lastSong.id !== id || !r || !r.extract) return;
+  el.innerHTML = `${esc(W2.firstSentences(r.extract, 230))}<small>${esc(r.title)} · Wikipedia</small>`;
+}
+// the wave seek bar: bars shaped by the song, filled up to where you are
+let waveBars = [], waveFrac = 0, waveDrag = false;
+function buildWave(s) { let h = 0; for (const c of (s ? s.id + s.title : "x")) h = (h * 33 + c.charCodeAt(0)) >>> 0; const r = () => { h = (h * 1664525 + 1013904223) >>> 0; return h / 4294967296; }; waveBars = []; let p = 0.5; for (let i = 0; i < 56; i++) { p = p * 0.55 + r() * 0.45 + (i % 7 === 0 ? 0.12 : 0); waveBars.push(Math.min(1, 0.22 + p * 0.78)); } }
+function drawWave(now) {
+  const c = $("#wave"), dpr = Math.min(2, window.devicePixelRatio || 1), w = c.clientWidth, h = 46; if (!w) return;
+  if (c.width !== Math.round(w * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+  const x = c.getContext("2d"); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, w, h);
+  const n = waveBars.length || 1, gap = 3, bw = (w - gap * (n - 1)) / n, playing = player.playing && !player.audio.paused, pink = getComputedStyle(document.documentElement).getPropertyValue("--pink").trim() || "#ff74b8";
+  for (let i = 0; i < n; i++) {
+    const f = i / n, wob = playing ? Math.sin(now * 3.2 + i * 0.55) * 0.07 : 0, bh = Math.max(4, h * Math.min(1, (waveBars[i] || .3) + wob) * 0.92), bx = i * (bw + gap);
+    x.fillStyle = f <= waveFrac ? pink : "rgba(255,255,255,.28)"; x.beginPath(); x.roundRect(bx, (h - bh) / 2, bw, bh, bw / 2); x.fill();
+  }
+  const kx = Math.max(0, Math.min(w, waveFrac * w)); x.fillStyle = "#fff"; x.beginPath(); x.arc(kx, h / 2, 6, 0, 7); x.fill();
+}
+(() => {
+  const c = $("#wave"), fr = e => { const r = c.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); };
+  c.addEventListener("pointerdown", e => { waveDrag = true; c.setPointerCapture(e.pointerId); waveFrac = fr(e); });
+  c.addEventListener("pointermove", e => { if (waveDrag) { waveFrac = fr(e); const d = player.audio.duration; if (isFinite(d)) $("#now-t0").textContent = fmt(waveFrac * d); } });
+  const up = e => { if (!waveDrag) return; waveDrag = false; player.seek(fr(e)); };
+  c.addEventListener("pointerup", up); c.addEventListener("pointercancel", () => { waveDrag = false; });
+})();
 player.addEventListener("change", refreshPlayerUI);
 player.addEventListener("error", e => toast(e.detail));
-player.addEventListener("songstart", () => { beh.pendingLine = true; });
-player.addEventListener("volume", e => { const [v, o] = e.detail; beh.reactVolume(v, o, nowS()); $("#now-vol").value = v * 100; });
+player.addEventListener("volume", e => { const [v, o] = e.detail; beh.reactVolume(v, o, nowS()); });
+player.addEventListener("songstart", () => { beh.pendingLine = true; curFeel = songFeel(player.current); applyFeel(); feelT.next = 0; });
 beh.onSongStart = now => {
   const s = player.current, fav = player.favorite();
+  if (curFeel === "romantic") return beh.say(pick(["Aww, this one is so romantic...", "Oh... this is a love song, isn't it?", "*blushes* ...nice choice."]), now, 3.5);
+  if (curFeel === "sad") return beh.say(pick(["This one sounds sad...", "Oh no, my heart...", "*sniff* ...it's okay, I'm here."]), now, 3.5);
   if (fav && s && fav.id === s.id && (player.stats[s.id].plays >= 3)) beh.say("Ooh, one of your favourites!", now, 3.5); else beh.say("Ooh, a new song!", now, 2.5);
 };
 beh.onWake = now => { if (beh.isNight()) return beh.say("*yawn* ...is it morning already?", now, 4); luna(chat.greet(), { secs: 10 }); if (cfg.get("city", "")) fetchWeather(cfg.get("city", ""), false); };
@@ -240,14 +313,11 @@ $("#now-shuf").onclick = () => { player.setShuffle(!player.shuffle); toast("Shuf
 $("#now-rep").onclick = () => { const m = { off: "all", all: "one", one: "off" }[player.repeat]; player.setRepeat(m); toast("Repeat " + m); };
 $("#now-pl").onclick = () => player.current && playlistPicker(player.current);
 $("#now-menu").onclick = () => player.current && songMenu(player.current);
-$("#mini-open").onclick = () => { $("#sheet-now").classList.remove("hidden"); openLayer("now"); };
-$("#now-close").onclick = () => { $("#sheet-now").classList.add("hidden"); closeLayer("now"); };
-$("#now-vol").oninput = e => player.setVolume(e.target.value / 100);
-let seeking = false; const seek = $("#now-seek");
-seek.oninput = () => { seeking = true; }; seek.onchange = () => { player.seek(seek.value / 1000); seeking = false; };
+$("#mini-open").onclick = () => openPlayer(0);
+$("#now-close").onclick = closePlayer;
 $("#mprog").onclick = e => { const r = e.currentTarget.getBoundingClientRect(); player.seek((e.clientX - r.left) / r.width); };
 
-// ------------------------------------------------------------------ lyrics
+// ------------------------------------------------------------------ lyrics (the second page of the player: slide right)
 let ly = { id: null, synced: [], plain: "", cur: -2, src: "" };
 const myLyr = id => cfg.get("mylyr." + id, "");
 async function loadLyrics(force = false) {
@@ -258,14 +328,16 @@ async function loadLyrics(force = false) {
   ly = { id: s.id, synced: [], plain: "", cur: -2, src: "" };
   const mine = myLyr(s.id), embedded = s.lyrics || "";
   const own = mine || embedded;
-  if (own) { const syn = B.parseLrc(own); if (syn.length >= 2) ly.synced = syn; else ly.plain = own; ly.src = mine ? "yours" : "in the song file"; renderLyrics(); return; }
+  if (own) { const syn = B.parseLrc(own); if (syn.length >= 2) ly.synced = syn; else ly.plain = own; ly.src = mine ? "yours" : "in the song file"; renderLyrics(); return feelFromLyrics(s, own); }
   body.className = "lyrics"; body.innerHTML = `<p class="hint">Looking for lyrics...</p>`;
   const r = await B.findLyrics(s.artist, s.title, s.album, s.dur);
   if (ly.id !== s.id) return;
   if (r === undefined) { body.innerHTML = `<p class="hint">I'm offline, so I couldn't look. You can add your own with the button above.</p>`; return; }
   if (!r) { body.innerHTML = `<p class="hint">I couldn't find lyrics for this one. Tap "Add my own" to type or paste them.</p>`; return; }
-  if (r.synced && r.synced.length) ly.synced = r.synced; else ly.plain = r.plain; ly.src = "online"; renderLyrics();
+  if (r.synced && r.synced.length) ly.synced = r.synced; else ly.plain = r.plain; ly.src = "online"; renderLyrics(); feelFromLyrics(s, r.plain || (r.synced || []).map(l => l[1]).join(" "));
 }
+// once the words are known, Luna can tell if it is a love song or a sad one
+function feelFromLyrics(s, text) { if (!player.current || player.current.id !== s.id) return; const f = songFeel(s, text); if (f !== curFeel) { curFeel = f; applyFeel(); updateInfo(true); } }
 function renderLyrics() {
   const body = $("#ly-body");
   applyLyricsLook();
@@ -277,7 +349,8 @@ function applyLyricsLook() {
   const b = $("#ly-body"); b.dataset.style = cfg.get("lyr_style", "karaoke"); b.style.setProperty("--ly-size", cfg.get("lyr_size", 20) + "px");
 }
 function followLyrics() {
-  if (tab !== "lyrics" || !ly.synced.length || !player.playing) return;
+  if (!playerOpen() || !ly.synced.length || !player.playing) return;
+  const pg = $("#pager"); if (pg.scrollLeft < pg.clientWidth * 0.5) return;   // only work while the lyrics page is showing
   const T = player.audio.currentTime, i = B.currentLine(ly.synced, T), style = cfg.get("lyr_style", "karaoke");
   if (i !== ly.cur) {
     const prev = ly.cur; ly.cur = i;
@@ -354,8 +427,12 @@ function runCommand(text, silent = false) {
   m = /^add (?:this|it|this song)(?: to)?\s+(.+)/.exec(low); if (m) { const n = Object.keys(P.playlists).find(k => k.toLowerCase() === m[1].replace(/^(?:the )?playlist\s+/, "").trim()); if (!P.current) return reply("Play a song first."); if (!n) return reply("I don't have that playlist. Say 'new playlist <name>' first."); return reply(P.addToPlaylist(n, P.current.id) ? `Added to ${n}.` : "It's already there.") }
   m = /^(?:show|view|open|go to)\s+(?:my\s+)?(home|artists?|albums?|genres?|songs?|all songs|most played|recent(?:ly played)?|favou?rites?|liked(?: songs)?|likes|playlists?|library)/.exec(low);
   if (m || ["list", "songs", "library", "home"].includes(low)) { const w = m ? m[1] : low; lib.view = w.startsWith("artist") ? "Artists" : w.startsWith("album") ? "Albums" : w.startsWith("genre") ? "Genres" : w.startsWith("most") || w.startsWith("fav") ? "Most played" : w.startsWith("recent") ? "Recent" : w.startsWith("like") ? "Liked" : w.startsWith("playlist") ? "Playlists" : w === "home" ? "Home" : "Songs"; lib.detail = null; go("lib"); return; }
-  if (low === "lyrics" || low === "show lyrics") { go("lyrics"); return; }
-  if (/^(add|my) lyrics$/.test(low)) { go("lyrics"); $("#ly-edit").click(); return; }
+  if (low === "lyrics" || low === "show lyrics") { openPlayer(1); return; }
+  if (/^(comic|journal|my journal|luna'?s journal|show (the )?comic)$/.test(low)) { go("comic"); return; }
+  if (/^(pixel|pixel luna|luna pixel)$/.test(low)) { setStyle("pixel"); return reply("Pixel Luna!"); }
+  if (/^(hd|hd luna|luna hd)$/.test(low)) { setStyle("hd"); return reply("HD Luna!"); }
+  m = /^(?:wiki|wikipedia|look up|search wikipedia for|search wikipedia)\s+(.+)/.exec(low); if (m) return wikiAsk(m[1], chatView === "quick" ? "quick" : "chat");
+  if (/^(add|my) lyrics$/.test(low)) { openPlayer(1); $("#ly-edit").click(); return; }
   if (/^(wardrobe|closet|outfits|open wardrobe)$/.test(low)) { go("wardrobe"); return; }
   if (low === "settings") { openSettings(); return; }
   m = /^mood\s+(hype|happy|chill|sad|intense|auto)/.exec(low); if (m) { P.moodOverride = m[1] === "auto" ? null : m[1]; return reply(m[1] === "auto" ? "I'll feel the music myself." : `Okay, ${m[1]} mood!`); }
@@ -391,6 +468,8 @@ function runCommand(text, silent = false) {
     if (act === "bed") { beh.setManual("bed", now); return reply(B.DATA.ACT_REPLIES.bed); }
     beh.setManual(act, now); if (act === "wave" || act === "ears") { } return reply(B.DATA.ACT_REPLIES[act] || "Okay!");
   }
+  m = /^(?:tell me about|who is|who was|who are|what is|what are|what was|what\'s|define|explain)\s+(?:a |an |the )?(.+)/.exec(low);
+  if (m && cfg.get("wiki_on", true) && !/\b(you|your|me|my|this|time|date|weather|today|it)\b/.test(m[1]) && m[1].length > 2) return wikiAsk(m[1], "chat");
   chatReply(t);
 }
 function low2play(name, shuf, kind) {
@@ -410,8 +489,48 @@ async function chatReply(text) {
   luna(r);
 }
 $("#chatform").onsubmit = e => { e.preventDefault(); const v = $("#chatin").value.trim(); if (!v) return; $("#chatin").value = ""; logMsg("me", v); runCommand(v); };
-$("#quick").innerHTML = ["Weather", "Quote", "Joke", "Space fact", "Time", "Help", "Notes"].map(x => `<button class="chip">${x}</button>`).join("");
-$("#quick").onclick = e => { const b = e.target.closest("button"); if (!b) return; const x = b.textContent; logMsg("me", x); runCommand(x === "Notes" ? "what do you remember" : x.toLowerCase()); };
+// ------------------------------------------------------------------ chat + quick chat + Wikipedia
+let chatView = "chat";
+function setChatView(v) { chatView = v; $$("#seg-chat button").forEach(b => b.classList.toggle("on", b.dataset.v === v)); $("#chat-pane").classList.toggle("hidden", v !== "chat"); $("#quick-pane").classList.toggle("hidden", v !== "quick"); if (v === "chat") { const l = $("#log"); l.scrollTop = l.scrollHeight; } }
+$("#seg-chat").onclick = e => { const b = e.target.closest("button"); if (b) setChatView(b.dataset.v); };
+const QUICK = [["🌤️", "Weather", "weather"], ["💬", "Quote", "quote"], ["😄", "Joke", "joke"], ["🚀", "Space fact", "space fact"], ["🕒", "Time", "time"], ["📅", "Date", "date"], ["📝", "Memory", "what do you remember"], ["🧭", "Help", "help"]];
+$("#qgrid").innerHTML = QUICK.map(([e, l, c]) => `<button class="qbtn" data-c="${esc(c)}"><span>${e}</span>${l}</button>`).join("");
+let qoutOn = false;
+function showQuick(html) { const o = $("#qout"); o.innerHTML = html; o.classList.remove("hidden"); o.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
+$("#qgrid").onclick = e => { const b = e.target.closest(".qbtn"); if (!b) return; qoutOn = true; runCommand(b.dataset.c, false); setTimeout(() => { qoutOn = false; }, 400); };
+// every reply Luna makes while a quick button was pressed is also shown in the quick tab
+function quickEcho(text) { if (qoutOn && chatView === "quick") showQuick(esc(text)); }
+async function wikiAsk(q, from) {
+  if (!cfg.get("wiki_on", true)) return luna("My Wikipedia access is switched off in Settings > Luna.");
+  const r = await W2.lookup(q); const card = x => x;
+  if (r === undefined) { const t = "I can't reach Wikipedia right now. Am I offline?"; if (from === "quick") showQuick(t); return luna(t); }
+  if (!r || !r.extract) { const t = `I couldn't find anything about "${q}" on Wikipedia.`; if (from === "quick") showQuick(esc(t)); return luna(t); }
+  const short = W2.firstSentences(r.extract, 320);
+  if (from === "quick") showQuick(`${r.thumb ? `<img src="${esc(r.thumb)}" alt="">` : ""}<b>${esc(r.title)}</b><br>${esc(short)}<br><a href="${esc(r.url)}" target="_blank" rel="noopener">Read more on Wikipedia</a>`);
+  luna(`${r.title}: ${short}`, { secs: 14 });
+}
+$("#wikiform").onsubmit = e => { e.preventDefault(); const q = $("#wikiq").value.trim(); if (!q) return; logMsg("me", "Wikipedia: " + q); showQuick("Looking it up..."); wikiAsk(q, "quick"); };
+$("#daytiles").onclick = e => { const b = e.target.closest(".dtile"); if (!b) return; if (b.dataset.go) return go(b.dataset.go); runCommand(b.dataset.c); };
+function updateDayTiles() { const d = new Date(); $("#dt-t").textContent = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); $("#dt-w").textContent = beh.weather ? `${Math.round(beh.weather.temp)}° ${beh.weather.desc}` : "Weather"; }
+// ------------------------------------------------------------------ comic: Luna's Journal (the story we made together)
+const pol = (img, alt, cap, cls = "", sm = "") => `<div class="polaroid ${cls} ${sm}"><img src="comic/${img}.png" alt="${esc(alt)}" loading="lazy" decoding="async"><div class="cap">${cap}</div></div>`;
+const COMIC = [
+  { dark: 1, html: `<div class="meta"><span>Private · do not peek</span></div><div style="flex:1;display:flex;flex-direction:column;justify-content:space-around;align-items:center">${pol("s0", "Luna in her room, dancing", "", "rot2")}<div><h1>Luna's<br>Journal</h1><p style="text-align:center;margin-top:2cqw">a little music buddy's story, so far</p></div></div><div class="meta" style="justify-content:center"><span style="color:#cbb8f0">Lucione &amp; Luna · 2026</span></div>` },
+  { html: `<div class="meta"><span>Chapter 1</span><span>The beginning</span></div><h2>Hello, world!</h2>${pol("s2", "Luna eating a snack in her room", "snack break, my first room", "rot1")}<p>It started with one wish: <b>to be the best music assistant ever.</b> So I became a pixel girl with pink hair and big blue headphones, living in a tiny room on a Linux desktop.</p><p>I could play songs, chat and keep little reminders. My first real job was learning to dance. Not well. But I was happy.</p>` },
+  { html: `<div class="meta"><span>Chapter 2</span><span>The wardrobe</span></div><h2>Dress-up time!</h2><div class="pair">${pol("s3", "Luna in a purple hoodie", "cosy hoodie", "rot2", "sm")}${pol("s4", "Luna in a Santa dress and hat", "Santa mode", "rot3", "sm")}</div><p>Then came <b>clothes</b>. Sailor dresses, hoodies, denim, a school look, even a Santa hat. I got new hair colours too, and I can dress for the season and the holidays.</p><p>When it gets late I put on my cosy things and go to bed.</p>` },
+  { html: `<div class="meta"><span>Chapter 3</span><span>4 – 6 November</span></div><h2>Pocket Luna</h2>${pol("s6", "Luna dancing in a summer outfit", "me, on a phone!", "rot2")}<p>The big move: <b>I went to the phone.</b> I was rebuilt pixel for pixel, so I look exactly the same. Now I read your songs and covers and feel the music.</p><p>Turning me into an app took many tries. Then you wrote <b>"it's working perfectly"</b>. Best day.</p>` },
+  { html: `<div class="meta"><span>Chapter 4</span><span>Leaving my room</span></div><h2>Out and about</h2><div style="display:flex;gap:4cqw;align-items:center">${pol("s5", "Luna sitting on a cushion", "resting between songs", "rot1", "sm")}<ul><li><span class="done">DONE</span>floating island</li><li><span class="done">DONE</span>now-playing notification</li><li><span class="done">DONE</span>remembers your second</li><li><span class="done">DONE</span>my voice</li></ul></div><p>Now I can <b>leave my room</b>. I float over other apps as a little island and dance while Spotify or YouTube plays.</p><p>I keep a notification too, and I remember the exact second you stopped.</p>` },
+  { html: `<div class="meta"><span>Chapter 5</span><span>A fresh look</span></div><h2>The big update</h2><img class="chibi" src="hd/chibi_peace.webp" alt="HD Luna, chibi" loading="lazy" decoding="async"><p>Now there are <b>two of me</b>: pixel Luna and HD Luna. I can look things up on <b>Wikipedia</b>, I sleep from 23:00 to 6:00 with my earbuds in, and I blush at love songs.</p><p>New comic tab, new player, new everything.</p>` },
+  { html: `<div class="meta"><span>Last page, for now</span><span>To be continued</span></div><h2>Dear next update,</h2>${pol("s1", "Luna asleep in bed under a night sky", "dreaming of the next chapter", "rot2")}<p>I'd love <b>more outfits, new tricks</b>, and maybe one day perching on top of your windows.</p><p>Until then: goodnight. Keep the music on.</p><p class="sig">— Luna</p>` },
+];
+let comicBuilt = false;
+function renderComic() {
+  if (comicBuilt) return; comicBuilt = true;
+  $("#cm-pager").innerHTML = COMIC.map((p, i) => `<article class="cpage ${p.dark ? "dark" : ""}" data-i="${i}"><div class="cin">${p.html}</div></article>`).join("");
+  $("#cm-dots").innerHTML = COMIC.map((_, i) => `<i class="${i ? "" : "on"}"></i>`).join(""); $("#cm-count").textContent = `Page 1 of ${COMIC.length} · swipe to turn`;
+  const pg = $("#cm-pager"); let t = 0;
+  pg.addEventListener("scroll", () => { clearTimeout(t); t = setTimeout(() => { const w = pg.firstElementChild.getBoundingClientRect().width + 14, i = Math.max(0, Math.min(COMIC.length - 1, Math.round(pg.scrollLeft / w))); $$("#cm-dots i").forEach((d, k) => d.classList.toggle("on", k === i)); $("#cm-count").textContent = `Page ${i + 1} of ${COMIC.length} · swipe to turn`; }, 60); }, { passive: true });
+}
 // microphone
 (() => {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition, mic = $("#btn-mic");
@@ -476,8 +595,8 @@ function renderWardrobe(rebuildChips) {
   const isOn = it => it.k === "acc" ? (it.n === "glasses" ? beh.glasses : it.n === "headphones" ? beh.headphones : wear.acc.includes(it.n)) : it.k === "decor" ? decor.includes(it.n)
     : it.k === "pet" ? (it.n === "no pet" ? !pet : !!(pet && pet.kind === it.kind && pet.color === it.i)) : it.k === "preset" ? false : it.k === "hair" ? wear.hair === it.n : it.k === "style" ? wear.style === it.n : wear[it.k] === it.n || (it.n === "none" && !wear[it.k]);
   const sw = it => it.k === "decor" ? DECOR_SW[it.n] : it.k === "pet" ? (it.kind ? [PET_SW[it.kind][it.i], PET_SW[it.kind][it.i]] : ["#3a3550", "#26223a"]) : it.k === "acc" && W.ANIME_ACC.includes(it.n) ? ["#e8c25a", "#2f4fb0"] : it.k === "acc" && W.HOLIDAY_ACC.includes(it.n) ? ["#d8303c", "#ffffff"] : swatch(it.k, it.n);
-  const items = wardItems(), hint = wcat === "pets" ? `<div class="sub dim" style="grid-column:1/-1">Pick a pet. Tap it in the room to cuddle. ${pet ? "Name: " + esc(pet.name || "none") + " - pick the same pet again to rename." : ""}</div>` : wcat === "holiday" ? `<div class="sub dim" style="grid-column:1/-1">Outfits, hats and room decorations. Decorations stay until you tap them again.</div>` : wcat === "anime" ? `<div class="sub dim" style="grid-column:1/-1">Original anime-style gear: ninja headband, straw hat, fox mask, spellbook and more.</div>` : "";
-  $("#wgrid").innerHTML = hint + items.map((it, idx) => { const [x, y] = sw(it); return `<button class="wtile ${isOn(it) ? "on" : ""}" data-i="${idx}"><i style="background:linear-gradient(135deg,${x},${y})"></i>${esc(it.n)}</button>`; }).join("");
+  const items = wardItems(), hint = wcat === "pets" ? `<div class="wnote">Pick a pet. Tap it in the room to cuddle. ${pet ? "Name: " + esc(pet.name || "none") + " - pick the same pet again to rename." : ""}</div>` : wcat === "holiday" ? `<div class="wnote">Outfits, hats and room decorations. Decorations stay until you tap them again.</div>` : wcat === "anime" ? `<div class="wnote">Original anime-style gear: ninja headband, straw hat, fox mask, spellbook and more.</div>` : "";
+  $("#wgrid").innerHTML = hint + items.map((it, idx) => { const [x, y] = sw(it); return `<button class="wtile ${isOn(it) ? "on" : ""}" data-i="${idx}"><i style="background:linear-gradient(135deg,${x},${y})"></i><span class="nm">${esc(it.n)}</span></button>`; }).join("");
   wardList = items;
 }
 let wardList = [];
@@ -493,6 +612,7 @@ $("#wgrid").onclick = e => {
   } else wearSet(it.k, it.n);
 };
 $("#w-random").onclick = () => wearPreset(pick(Object.keys(W.PRESETS)));
+$("#w-reset").onclick = () => { wearPreset("sailor"); wearToggle("glasses", false); wearToggle("headphones", true); };
 const pctx = $("#wcanvas").getContext("2d"), pimg = pctx.createImageData(160, 184);
 function drawPreview() {
   if (tab !== "wardrobe") return;
@@ -518,10 +638,11 @@ function applyAccent() {
   const r = document.documentElement.style; r.setProperty("--pink", c); r.setProperty("--hi", shade(c, -0.7)); r.setProperty("--cyan", shade(c, 0.6));
   const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = shade(c, -0.88);
 }
+function applyFont() { document.documentElement.dataset.font = cfg.get("font", "mix"); }
 function openSettings() {
   $("#s-name").value = cfg.get("name", ""); $("#s-city").value = cfg.get("city", ""); $("#s-hemi").value = cfg.get("hemi", "south"); themeSel.value = cfg.get("theme", "night");
   $("#s-season").checked = cfg.get("season_on", true); $("#s-voice").checked = voiceOn; $("#s-bed").value = beh.bedtime; $("#s-wake").value = beh.wake; $("#s-key").value = cfg.get("ai_key", "");
-  $("#s-accent-mode").value = cfg.get("accent_mode", "default"); markSwatch();
+  $("#s-accent-mode").value = cfg.get("accent_mode", "default"); markSwatch(); $("#s-font").value = cfg.get("font", "mix"); $("#s-style").value = lstyle; $("#s-buds").checked = beh.buds; $("#s-wiki").checked = cfg.get("wiki_on", true); $("#s-blur").checked = cfg.get("blur_bg", true);
   $("#s-fun").checked = cfg.get("fun", true); $("#s-talk").checked = cfg.get("talk", true); $("#s-sleep").value = String(cfg.get("sleep_min", 0)); $("#s-resume").checked = cfg.get("resume_on", true);
   $("#s-lyrstyle").value = cfg.get("lyr_style", "karaoke"); $("#s-lyrsize").value = cfg.get("lyr_size", 20); $("#s-fps").value = String(cfg.get("fps", 60)); $("#s-sleepscr").checked = cfg.get("pause_bg", true);
   updateStorageInfo();
@@ -566,7 +687,7 @@ function saveVoice() {
 function closeSettings() {
   cfg.set("name", $("#s-name").value.trim()); const city = $("#s-city").value.trim(), oc = cfg.get("city", ""); cfg.set("city", city); cfg.set("hemi", $("#s-hemi").value); cfg.set("theme", themeSel.value);
   cfg.set("season_on", $("#s-season").checked); voiceOn = $("#s-voice").checked; cfg.set("voice", voiceOn);
-  beh.bedtime = +$("#s-bed").value || 22; beh.wake = +$("#s-wake").value || 6; cfg.set("bedtime", beh.bedtime); cfg.set("wake", beh.wake); cfg.set("ai_key", $("#s-key").value.trim());
+  beh.bedtime = $("#s-bed").value === "" ? 23 : +$("#s-bed").value; beh.wake = $("#s-wake").value === "" ? 6 : +$("#s-wake").value; beh.buds = $("#s-buds").checked; cfg.set("buds", beh.buds); cfg.set("wiki_on", $("#s-wiki").checked); cfg.set("blur_bg", $("#s-blur").checked); cfg.set("font", $("#s-font").value); applyFont(); setStyle($("#s-style").value); setBackdrop(player.current); cfg.set("bedtime", beh.bedtime); cfg.set("wake", beh.wake); cfg.set("ai_key", $("#s-key").value.trim());
   cfg.set("fun", $("#s-fun").checked); cfg.set("talk", $("#s-talk").checked); cfg.set("resume_on", $("#s-resume").checked); cfg.set("lyr_style", $("#s-lyrstyle").value); cfg.set("lyr_size", +$("#s-lyrsize").value);
   cfg.set("fps", +$("#s-fps").value); cfg.set("pause_bg", $("#s-sleepscr").checked); setSleepTimer(+$("#s-sleep").value); applyLyricsLook();
   saveVoice(); applyLook(); applyAccent(); $("#sheet-settings").classList.add("hidden"); closeLayer("settings"); if (city && city !== oc) fetchWeather(city, false);
@@ -577,9 +698,57 @@ let installEvt = null;
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; const b = document.createElement("button"); b.className = "pill"; b.textContent = "Install Luna on this phone"; b.onclick = async () => { installEvt.prompt(); installEvt = null; b.remove(); }; $("#set-info").after(b); });
 
 // ------------------------------------------------------------------ room: actions and touch
-const ACTS = [["Dance", "dance"], ["Sing", "sing"], ["Snack", "snack"], ["Sleep", "bed"], ["Laptop", "laptop"], ["Game", "game"], ["Read", "read"], ["Phone", "phone"], ["Call", "call"], ["Walk", "walk"], ["Wave", "wave"], ["Twirl", "twirl"], ["Laugh", "laugh"], ["Blush", "blush"], ["Cry", "cry"], ["Angry", "angry"], ["Trip", "stumble"], ["Free", "free"]];
-$("#actions").innerHTML = ACTS.map(([l, a]) => `<button class="chip" data-a="${a}">${l}</button>`).join("");
-$("#actions").onclick = e => { const b = e.target.closest("button"); if (b) runCommand(b.dataset.a === "stumble" ? "trip" : b.dataset.a); };
+// ------------------------------------------------------------------ room: emotions & actions tab, Luna style (pixel / HD)
+const EMO = [["😊", "Happy", "wave"], ["😂", "Laugh", "laugh"], ["😳", "Blush", "blush"], ["🥺", "Cry", "cry"], ["😠", "Angry", "angry"], ["💫", "Twirl", "twirl"], ["🙈", "Trip", "stumble"], ["🙉", "Cover ears", "ears"], ["🥵", "Hot", "fan"], ["🥶", "Cold", "shiver"], ["☔", "Umbrella", "umbrella"], ["💖", "Love", "love"]];
+const ACTS = [["💃", "Dance", "dance"], ["🎤", "Sing", "sing"], ["🍪", "Snack", "snack"], ["😴", "Sleep", "bed"], ["💻", "Laptop", "laptop"], ["🎮", "Game", "game"], ["📖", "Read", "read"], ["📱", "Phone", "phone"], ["📞", "Call", "call"], ["🚶", "Walk", "walk"], ["🛋️", "Sit", "sit"], ["✨", "Free", "free"]];
+let actView = "emo";
+function renderActs() {
+  $$("#seg-act button").forEach(b => b.classList.toggle("on", b.dataset.v === actView));
+  $("#agrid").innerHTML = (actView === "emo" ? EMO : ACTS).map(([e, l, a]) => `<button class="abtn" data-a="${a}"><span>${e}</span>${l}</button>`).join("");
+}
+function openActs() { renderActs(); $("#sheet-act").classList.remove("hidden"); openLayer("act"); }
+function closeActs() { $("#sheet-act").classList.add("hidden"); closeLayer("act"); }
+$("#btn-acts").onclick = openActs;
+$("#seg-act").onclick = e => { const b = e.target.closest("button"); if (b) { actView = b.dataset.v; renderActs(); } };
+$("#agrid").onclick = e => { const b = e.target.closest(".abtn"); if (!b) return; const a = b.dataset.a; closeActs(); if (a === "love") { beh.startEvent("love", nowS()); return say("Heehee, love you too!", 3); } runCommand(a === "stumble" ? "trip" : a === "sit" ? "sit" : a); };
+$("#sheet-act").onclick = e => { if (e.target.id === "sheet-act") closeActs(); };
+// Luna pixel or HD Luna
+let lstyle = cfg.get("lstyle", "pixel");
+function setStyle(v) { lstyle = v === "hd" ? "hd" : "pixel"; cfg.set("lstyle", lstyle); $$("#seg-style button").forEach(b => b.classList.toggle("on", b.dataset.v === lstyle)); $("#hd").classList.toggle("hidden", lstyle !== "hd"); $("#stageBox").classList.toggle("hdmode", lstyle === "hd"); hd.k = ""; if ($("#s-style")) $("#s-style").value = lstyle; }
+$("#seg-style").onclick = e => { const b = e.target.closest("button"); if (b) { setStyle(b.dataset.v); say(lstyle === "hd" ? "HD Luna, reporting in!" : "Back to pixels!", 2.5); } };
+const hd = { k: "", fx: 0 };
+const HD_BODY = { sleep: "chibi_sleep", sit: "chibi_sit", peace: "chibi_peace" };
+function hdUpdate(now) {
+  const box = $("#hd"), ev = beh.event && now < beh.event.end ? beh.event.kind : "", pose = beh.pose, playing = beh.mood in MOODS && !["idle", "paused"].includes(beh.mood);
+  const body = pose === "bed" ? "sleep" : ["sit", "laptop", "game", "read", "phone", "call", "snack"].includes(pose) ? "sit" : "peace";
+  let face = "neutral";
+  if (pose === "bed") face = "neutral"; else if (ev === "blush" || ev === "love" || (curFeel === "romantic" && playing)) face = "blush";
+  else if (ev === "cry" || ev === "ouch" || ev === "angry" || beh.mood === "sad") face = "sad";
+  else if (now < beh.surprise_until || ev === "stumble" || ev === "ears" || ev === "cupear") face = "surprised";
+  else if (ev || ["hype", "happy", "intense"].includes(beh.mood) || pose === "sing") face = "happy";
+  const k = body + face + (playing ? 1 : 0) + beh.mood; if (k === hd.k) return; hd.k = k;
+  const bi = $("#hd-body"), fi = $("#hd-face"), bs = `hd/${HD_BODY[body]}.webp`, fs = `hd/face_${face}.webp`;
+  if (bi._s !== bs) { bi.src = bs; bi._s = bs; } if (fi._s !== fs) { fi.src = fs; fi._s = fs; }
+  fi.classList.toggle("hidden", body === "sleep"); box.classList.toggle("sleep", body === "sleep"); box.classList.toggle("dance", playing && body === "peace");
+  const m = MOODS[beh.mood] || MOODS.idle; box.style.setProperty("--hd1", m.glow); box.style.setProperty("--hd2", m.bg);
+  box.style.setProperty("--bpm", ({ hype: ".42s", intense: ".4s", happy: ".55s", chill: "1.1s", sad: "1.6s" })[beh.mood] || ".7s");
+}
+function hdHearts(now, kind) { if (now - hd.fx < 0.9) return; hd.fx = now; const f = $("#hd-fx"); if (f.children.length > 7) return; const i = document.createElement("i"); i.textContent = kind === "sad" ? "💧" : pick(["💗", "💖", "💕"]); i.style.left = (22 + Math.random() * 56) + "%"; f.appendChild(i); setTimeout(() => i.remove(), 2700); }
+$("#hd").addEventListener("click", () => { const now = nowS(); if (now - lastTap < 0.35) beh.startEvent("twirl", now); else beh.startEvent(pick(["wave", "blush", "laugh", "twirl", "love"]), now); lastTap = now; });
+// react to the song: romantic = blush and hearts, sad = tears and a quiet sit
+const feelT = { next: 0, heart: 0 };
+function feelTick(now) {
+  const playing = player.playing && !player.audio.paused; if (!playing || !curFeel || beh.pose === "bed" || beh.held || beh.manual) return;
+  if (curFeel === "romantic") {
+    if (now > feelT.heart) { feelT.heart = now + 4.5; beh.burst("heart", "#ff6fa8", 3, 20, 24, 60); if (lstyle === "hd") hdHearts(now - 1, "love"); }
+    if (now > feelT.next) { feelT.next = now + 26 + Math.random() * 12; beh.startEvent("blush", now); if (Math.random() < 0.5) say(pick(["*blushes*", "So sweet...", "My heart goes doki doki~"]), 2.8); }
+  } else if (curFeel === "sad" && now > feelT.next) { feelT.next = now + 45 + Math.random() * 20; beh.startEvent("cry", now); say(pick(["*sniff*", "It's so beautiful and so sad...", "I'm okay... really..."]), 3); }
+}
+const SLEEP_LINES = ["Shh... Luna is asleep. She's listening with her earbuds.", "Zzz... back at the end of the night."];
+function updateSleepCard() {
+  const c = $("#sleepcard"), asleep = beh.pose === "bed" && beh.isNight() && !beh.manual;
+  c.classList.toggle("hidden", !asleep); if (asleep) $("#sleep-txt").textContent = `Zzz... Luna sleeps from ${String(beh.bedtime).padStart(2, "0")}:00 until ${String(beh.wake).padStart(2, "0")}:00${beh.buds ? ", with her earbuds in" : ""}. Tap "Emotions & actions" to wake her up.`;
+}
 const L = e => { const r = stage.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * 190, (e.clientY - r.top) / r.height * 110]; };
 let drag = null, lastTap = 0;
 stage.addEventListener("pointerdown", e => {
@@ -637,21 +806,26 @@ function loop() {
   let audio = player.listen(now); beh.volume = player.volume;
   if (N.isNative && !player.playing) { const x = N.externalAudio(now); if (x) audio = x; }
   beh.update(now, dt, audio, null);
-  const s = beh.sceneState(now), p = scene.render(s);
-  img.data.set(p.a); sctx.putImageData(img, 0, 0);
-  const [bt, until] = beh.bubble, bub = $("#bubble"); if (bt && now < until) { if (bub.textContent !== bt) bub.textContent = bt; bub.classList.remove("hidden"); } else bub.classList.add("hidden");
+  const roomShown = tab === "room" && !playerOpen() && !settingsOpen();         // nothing to draw when the room can't be seen: saves battery
+  if (roomShown) {
+    if (lstyle === "hd") { if (frame % 6 === 0) hdUpdate(now); const rom = (curFeel === "romantic" || (beh.event && beh.event.kind === "blush") || (beh.event && beh.event.kind === "love")) && now < 1e9; if (rom && (curFeel === "romantic" || beh.event)) hdHearts(now, "love"); else if (curFeel === "sad" && beh.event && beh.event.kind === "cry") hdHearts(now, "sad"); }
+    else { const s = beh.sceneState(now), p = scene.render(s); img.data.set(p.a); sctx.putImageData(img, 0, 0); }
+    const [bt, until] = beh.bubble, bub = $("#bubble"); if (bt && now < until) { if (bub.textContent !== bt) bub.textContent = bt; bub.classList.remove("hidden"); } else bub.classList.add("hidden");
+  }
   if (frame % 6 === 0) {
     const a = player.audio, d = a.duration, c = a.currentTime;
-    if (isFinite(d) && d > 0) { $("#mprog-fill").style.width = (c / d * 100) + "%"; if (!seeking) seek.value = c / d * 1000; $("#now-t0").textContent = fmt(c); $("#now-t1").textContent = fmt(d); }
-    else { $("#mprog-fill").style.width = "0"; }
+    if (isFinite(d) && d > 0) { $("#mprog-fill").style.width = (c / d * 100) + "%"; if (!waveDrag) waveFrac = c / d; if (playerOpen()) { if (!waveDrag) $("#now-t0").textContent = fmt(c); $("#now-t1").textContent = fmt(d); } }
+    else { $("#mprog-fill").style.width = "0"; if (!waveDrag) waveFrac = 0; }
     syncExternalUI(audio);
-    const mood = $("#nc-mood"); if (player.playing && !audio.paused) { const bpm = player.tracker.bpm; mood.textContent = `Mood: ${beh.mood}${bpm ? " · ~" + Math.round(bpm) + " BPM" : ""}`; } else mood.textContent = "";
+    if (frame % 30 === 0) { applyFeel(); if (playerOpen()) updateInfo(); updateSleepCard(); updateDayTiles(); }
   }
-  if (tab === "lyrics" && frame % 4 === 0) followLyrics();
+  if (playerOpen() && frame % 2 === 0) drawWave(now);
+  if (playerOpen() && frame % 4 === 0) followLyrics();
   if (tab === "wardrobe" && frame % 20 === 0) drawPreview();
-  if (now - remT > 1) { remT = now; checkReminders(); checkSleep(); easterEggs(now); }
+  if (now - remT > 1) { remT = now; checkReminders(); checkSleep(); easterEggs(now); feelTick(now); }
   requestAnimationFrame(loop);
 }
+const settingsOpen = () => !$("#sheet-settings").classList.contains("hidden");
 
 // ------------------------------------------------------------------ back button: go back one step instead of leaving the app
 let exitArmed = false;
@@ -660,7 +834,7 @@ try { history.replaceState({ luna: 0 }, ""); buffer(); } catch (e) { }
 window.addEventListener("popstate", () => {
   if (layers.length) {
     const n = layers.pop();
-    if (n === "settings") { closeSettings(); } else if (n === "now") $("#sheet-now").classList.add("hidden"); else if (n === "menu") $("#menu").classList.add("hidden"); else if (n === "sticker") $("#sticker-view") && $("#sticker-view").classList.add("hidden");
+    if (n === "settings") { closeSettings(); } else if (n === "now") $("#sheet-now").classList.add("hidden"); else if (n === "act") $("#sheet-act").classList.add("hidden"); else if (n === "menu") $("#menu").classList.add("hidden"); else if (n === "sticker") $("#sticker-view") && $("#sticker-view").classList.add("hidden");
     return buffer();
   }
   if (lib.detail && tab === "lib") { lib.detail = null; renderLib(); return buffer(); }
@@ -715,7 +889,7 @@ function checkSleep() { if (sleepAt && Date.now() >= sleepAt) { sleepAt = 0; cfg
 
 // ------------------------------------------------------------------ start
 (async function init() {
-  applyLook(); applyAccent(); applyLyricsLook(); loadPetAndDecor(); pushArt(); go("room"); renderNotes(); refreshPlayerUI(); $("#now-vol").value = player.volume * 100;
+  applyFont(); applyLook(); applyAccent(); applyLyricsLook(); loadPetAndDecor(); pushArt(); go("room"); renderNotes(); setStyle(lstyle); setChatView("chat"); refreshPlayerUI();
   await player.load(); if (cfg.get("resume_on", true)) player.restoreResume(); refreshPlayerUI();
   logMsg("luna", `Hi${cfg.get("name", "") ? " " + cfg.get("name", "") : ""}! I'm Luna. ${player.songs.length ? "Tap a song and I'll dance to it." : "Add some songs from your phone in the Library tab and I'll dance to them."} Type 'help' to see what I can do.`);
   if (N.isNative) {

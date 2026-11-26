@@ -78,7 +78,7 @@ export class Behavior {
     this.bubble = ["", 0]; this.expr = { eyes: "open", brows: "neutral", mouth: "omega", blush: 0.5 };
     this.sing_until = 0; this.theme = "night"; this.season = null; this.wear = null;
     this.glasses = false; this.headphones = true; this.speaking = false;
-    this.bedtime = 22; this.wake = 6; this.nowPlaying = { playing: false, paused: false, index: -1 };
+    this.bedtime = 23; this.wake = 6; this.buds = true; this.nowPlaying = { playing: false, paused: false, index: -1 };
     this.world = [48, 125]; this.walk_spots = [48, 62, 78, 94, 110, 126];
     this.onWake = null; this.onSongStart = null; this.prev = [-1, false, false];
     this.mood_override = null; this.volume = 0.7; this.beatQueue = 0; this.level = 0; this.analysisMood = null;
@@ -119,6 +119,7 @@ export class Behavior {
     if (this.held) return "held";
     if (this.event) { if (now < this.event.end) return EVENT_POSE[this.event.kind]; this.event = null; }
     if (this.manual && now < this.manual_until) return this.manual;
+    if (this.isNight()) return "bed";            // 23:00 - 06:00: she sleeps, even with music on (earbuds in)
     if (P.playing && !P.paused) {
       if (this.mood === "chill") return (P.index % 2) ? "read" : "laptop";
       return { hype: "dance", happy: "dance", intense: "dance", sad: "sit" }[this.mood] || "dance";
@@ -292,7 +293,7 @@ export class Behavior {
       amp: P.bounce * (dance ? 0.3 : 0.08), bounce: this.bounce, moving: ACTIVE.includes(this.mood) && dance, mood: this.mood, pose, sit: this.sit,
       walk_dir: this.walk_dir, walk_phase: this.walk_phase, blink: (now % 3.6) < 0.12 || ((now + 1.7) % 5.3) < 0.1, gaze, arms: P.arms,
       parts: this.parts.map(p => [p[0], p[1], p[5], p[6]]), hour: n.getHours(), minute: n.getMinutes(), day: n.getDate(), month: n.getMonth(), decor: this.decor || [], pet: this.pet || null, expr: this.expr, wear: this.wear,
-      theme: this.theme, season: this.season, weather: (this.weather && this.weather.kind) || "mild", glasses: this.glasses, headphones: this.headphones,
+      theme: this.theme, season: this.season, weather: (this.weather && this.weather.kind) || "mild", glasses: this.glasses, headphones: this.headphones, buds: this.buds, playing: !!(this.nowPlaying.playing && !this.nowPlaying.paused),
       speaking: this.speaking, lift: this.lift, lean: this.lean, look: active ? [...this.look] : [0, 0], snack: this.snack, eat: this.eat, eating: this.eating,
       ev: this.event ? (now - this.event.start) / (this.event.end - this.event.start) : 0,
     };

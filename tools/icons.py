@@ -10,6 +10,6 @@ for d, n in sizes.items():
     p = f"{res}/mipmap-{d}"
     if not os.path.isdir(p): continue
     for name in ("ic_launcher.png", "ic_launcher_round.png"):
-        src.resize((n, n), Image.NEAREST).save(f"{p}/{name}")
-    mask.resize((fg[d], fg[d]), Image.NEAREST).save(f"{p}/ic_launcher_foreground.png")
+        src.resize((n, n), Image.LANCZOS).save(f"{p}/{name}")
+    mask.resize((fg[d], fg[d]), Image.LANCZOS).save(f"{p}/ic_launcher_foreground.png")
 print("icons done")
